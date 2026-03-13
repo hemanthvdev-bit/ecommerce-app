@@ -1,0 +1,27 @@
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.orm import Session
+from app.database import get_db
+from app.models.models import User
+from app.schemas.schemas import Token, UserCreate, UserOut
+from app.services.auth_service import hash_password, verify_password, create_access_token
+
+router = APIRouter()
+
+@router.post("/register", response_model=UserOut, status_code=201)
+def register(data: UserCreate, db: Session = Depends(get_db)):
+    if db.query(User).filter(User.email == data.email).first():
+        raise HTTPException(400, "Email already registered")
+    if db.query(User).filter(User.username == data.username).first():
+        raise HTTPException(400, "Username taken")
+    user = User(username=data.username, email=data.email,
+                full_name=data.full_name, hashed_password=hash_password(data.password))
+    db.add(user); db.commit(); db.refresh(user)
+    return user
+
+@router.post("/login", response_model=Token)
+def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.username == form.username).first()
+    if not user or not verify_password(form.password, user.hashed_password):
+        raise HTTPException(401, "Invalid credentials")
+    return {"access_token": create_access_token({"sub": user.username}), "token_type": "bearer"}
